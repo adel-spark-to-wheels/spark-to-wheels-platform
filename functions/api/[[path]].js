@@ -1,5 +1,6 @@
 import { hashPassword, safeEqual, sha256, newToken, getCookie } from '../_lib/auth.js';
 import { SEED } from '../_lib/seed.js';
+import { handleWorkshop } from '../_lib/workshop.js';
 
 const SCHEMA = [
  `CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, pass_hash TEXT NOT NULL, salt TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'student', created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
@@ -256,6 +257,7 @@ export async function onRequest({ request, env, params }) {
       const d = await aiJson(env, SYS, `${instr}\nالنص:\n${text}\n\nأرجع JSON: {"text":"النص المحسّن"}`);
       return json({ text: String(d.text || '') });
     }
+    if (path.startsWith('/workshop')) return await handleWorkshop({ env, user, path, method, body });
     return fail('غير موجود', 404);
   } catch (err) {
     return fail(String(err && err.message ? err.message : err), 500);

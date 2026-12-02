@@ -65,6 +65,26 @@ if (STAGE === 'C') {
   ok(eff.camNormal > 0.05 && eff.camBelt < 0.001 && eff.crankMoves, 'timing-belt fault: camshafts frozen while crank turns (normal cam range ' + eff.camNormal.toFixed(2) + ', fault ' + eff.camBelt.toFixed(4) + ')');
   ok(eff.valveNormal > 0.01 && eff.valveBelt < eff.valveNormal * 0.2, 'timing-belt fault: valves stop moving (normal ' + eff.valveNormal.toFixed(3) + ', fault ' + eff.valveBelt.toFixed(3) + ')');
 }
+if (STAGE === 'E') {
+  await p.check('input[name=e3mode][value=train]'); await p.click('#e3tstart'); await wait(500);
+  const r = await ev(async () => { const E = window.__e3d; const sl = (ms) => new Promise((r) => setTimeout(r, ms)); const o = {};
+    document.querySelector('#e3run') && 0; 
+    const sweep = async (type, cyl) => { const a = []; for (let t = 0; t < 720; t += 30) { E.theta = t; await sl(250); const v = E.valves.find((x) => x.type === type && x.cyl === cyl); a.push(v.g.position.y); } return a; };
+    E.forceFault('belt'); E.forceFault('plug3'); // no-op baseline
+    const keys = Object.keys(E.FAULTS ? E.FAULTS : {}); o.k = keys.length;
+    { const b = document.querySelector('#e3end'); b && b.click(); } await sl(500);
+    const run = async (id) => { E.forceFault(id); await sl(300); return id; };
+    { const b = document.querySelector('#e3end'); b && b.click(); } await sl(300);
+    o.exNormal = await sweep('exhaust', 1); await run('exv2'); o.exFault = await sweep('exhaust', 1); { const b = document.querySelector('#e3end'); b && b.click(); } await sl(300);
+    o.inNormal = await sweep('intake', 3); await run('spr4'); o.inFault = await sweep('intake', 3); { const b = document.querySelector('#e3end'); b && b.click(); } await sl(300);
+    const jit = async () => { const a = []; for (let i = 0; i < 10; i++) { E.theta = 90; await sl(1300); a.push(E.rods[1].position.z + 10 * E.rods[1].rotation.x); } return Math.max(...a) - Math.min(...a); };
+    o.rodNormal = await jit(); await run('rod2'); o.rodFault = await jit(); return o; });
+  const mn = (a) => Math.min(...a), rg = (a) => Math.max(...a) - Math.min(...a), df = (a, b) => a.some((x, i) => Math.abs(x - b[i]) > 0.05);
+  console.log(JSON.stringify({ exN: rg(r.exNormal), exF: rg(r.exFault), inN: rg(r.inNormal), inF: rg(r.inFault), rodN: r.rodNormal, rodF: r.rodFault }));
+  ok(df(r.exNormal, r.exFault), 'exhaust-valve fault: cyl-2 exhaust valve stays partly open (profile differs from healthy)');
+  ok(df(r.inNormal, r.inFault), 'valve-spring fault: cyl-4 intake valve floats/opens late (profile differs from healthy)');
+  ok(r.rodFault > r.rodNormal * 3 + 0.05, 'rod-bearing fault: cyl-2 rod vibrates (jitter ' + r.rodFault.toFixed(2) + ' vs ' + r.rodNormal.toFixed(2) + ')');
+}
 if (STAGE === 'D') {
   await p.check('input[name=e3mode][value=train]'); await p.click('#e3tstart'); await wait(2500); await shot('fault-symptom');
 }
