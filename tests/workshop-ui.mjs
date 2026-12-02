@@ -12,7 +12,7 @@ const log = () => p.textContent('.ws-cols');
 await p.goto(BASE + '/#/workshop'); await p.waitForSelector('.ws-car');
 ok((await txt('.ws-car')).includes('Toyota') || (await txt('.ws-car')).includes('Corolla'), 'workshop hub lists the car from the database');
 ok((await txt('main')).includes('سجّل الدخول'), 'hub asks anonymous visitor to sign in (no dead start buttons)');
-await p.goto(BASE + '/#/register'); await p.fill('[name=name]', 'WS UI Tester'); await p.fill('[name=email]', `wsui${rnd}@test.io`); await p.fill('[name=password]', 'Passw0rd-test'); await p.click('#af button'); await p.waitForSelector('.userbox span');
+await p.goto(BASE + '/#/register'); await p.fill('[name=name]', 'WS UI Tester'); await p.fill('[name=email]', `wsui${rnd}@test.io`); await p.fill('[name=password]', 'Passw0rd-test'); await p.click('#af button'); await p.waitForSelector('.userbox span',{state:'attached'});
 await p.goto(BASE + '/#/workshop'); await p.waitForSelector('[data-train]');
 await p.selectOption('#ws-sc-1', 'sc-coil2'); await p.click('[data-train="1"]'); await p.waitForURL(/#\/workshop\/order\/\d+/); await p.waitForSelector('.ws-steps');
 ok((await txt('.ws-steps .cur')).includes('استلام'), 'new work order starts at the intake stage');
@@ -30,6 +30,7 @@ ok((await p.locator('.ws-pids tr.high').count()) >= 1, 'abnormal readings are fl
 await shot('scanner');
 await p.click('[data-act=cut2]'); await w(500); ok((await log()).includes('تغيّر 0'), 'actuator test: cut cylinder 2 -> no change');
 await p.click('[data-cond=cruise]'); await p.click('#sc-live'); await w(600); ok((await txt('.ws-scr')).includes('سير 60 كم/س'), 'live data condition switch works') || 0;
+await p.click('#sc-ecu'); await w(500); ok((await log()).includes('CAN 500'), 'scanner: ECU info shows protocol'); await p.click('#sc-can'); await w(500); ok((await log()).includes('وحدة ABS: متصلة'), 'scanner: CAN network scan lists modules');
 await tab('tests'); await p.click('[data-test=coil_res]'); await w(500); ok((await log()).includes('17.8'), 'measurement: coil resistance reading logged');
 await tab('safety'); await p.click('#do-eng'); await w(400); await p.check('.ws-checks input[value=battery]'); await p.click('#do-safety'); await w(400);
 await tab('fix'); await p.selectOption('#dg', 'coil_c2'); await p.click('#do-dg'); await w(400); ok((await txt('.card')).includes('تم تسجيل التشخيص'), 'diagnosis recorded');
@@ -43,5 +44,11 @@ ok(rep.includes('اجتزت'), 'passing run reported as passed');
 await p.goto(BASE + '/#/workshop'); await p.waitForSelector('[data-exam]'); await p.click('[data-exam="1"]'); await p.waitForURL(/#\/workshop\/order\/\d+/); await p.waitForSelector('.ws-steps');
 await p.click('[data-tab=fix]'); ok(!(await p.locator('#do-hint').count()), 'exam UI has no hint button'); ok((await txt('main')).includes('لا تظهر الإجابة قبل التسليم'), 'exam shows answers-hidden notice');
 ok((await txt('h1')).includes('امتحان'), 'order labelled as exam');
+// diesel car through the UI
+await p.goto(BASE + '/#/workshop'); await p.waitForSelector('[data-train="2"]'); ok((await p.locator('.ws-car').count()) === 2, 'hub lists both cars (petrol + diesel)');
+await p.selectOption('#ws-sc-2', 'sc-rail'); await p.click('[data-train="2"]'); await p.waitForURL(/#\/workshop\/order\/\d+/); await p.waitForSelector('.ws-steps');
+await p.fill('#in-odo', '98760'); await p.fill('#in-plate', 'ص ن ل 3317'); await p.click('#do-intake'); await w(500); await tab('safety'); await p.click('#do-eng'); await w(500); await tab('scan'); await p.click('[data-cond=cruise]'); await p.click('#sc-live'); await p.waitForSelector('.ws-pids');
+ok((await txt('.ws-pids')).includes('ضغط سكة الوقود الفعلي') && (await p.locator('.ws-pids tr.low').count()) >= 1, 'diesel scanner shows rail pressure, with the low reading flagged'); await shot('diesel-scanner');
+if (process.env.CERT) { await p.goto(BASE + '/#/cert/' + process.env.CERT); await p.waitForSelector('.cert'); const ct = await txt('.cert'); ok(ct.includes('ليست مؤهلًا مهنيًا معتمدًا') && ct.includes('محاكي') && !ct.includes('@'), 'certificate page labelled as simulator achievement, not accredited, no contact fields'); await shot('cert'); }
 ok(errs.length === 0, 'no JS errors ' + errs.slice(0, 3).join(' | '));
 await b.close(); console.log(fails ? 'FAILS ' + fails : 'ALL PASS'); process.exit(fails ? 1 : 0);

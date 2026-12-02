@@ -1,4 +1,4 @@
-import { CARS, DTC_DEFS, CAR_DTC, PIDS, BASE, COND_AR, PARTS, SCENARIOS } from './scenarios.js';
+import { CARS, DTC_DEFS, CAR_DTC, PIDSETS, ECU, COND_AR, PARTS, SCENARIOS } from './scenarios.js';
 
 export const WS_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS cars (id INTEGER PRIMARY KEY, make TEXT NOT NULL, model TEXT NOT NULL, year_from INTEGER NOT NULL, year_to INTEGER NOT NULL, fuel TEXT NOT NULL, engine TEXT NOT NULL, specs TEXT NOT NULL, systems TEXT NOT NULL, note TEXT NOT NULL DEFAULT '')`,
@@ -8,23 +8,28 @@ export const WS_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS certs (code TEXT PRIMARY KEY, user_id INTEGER NOT NULL, order_id INTEGER NOT NULL, name TEXT NOT NULL, car TEXT NOT NULL, score INTEGER NOT NULL, issued_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   `CREATE INDEX IF NOT EXISTS idx_ord_user ON orders(user_id)`,
 ];
+let seeded = false;
 export async function seedWorkshop(db) {
+  if (seeded) return;
   await db.batch(WS_SCHEMA.map((s) => db.prepare(s)));
-  const c = await db.prepare('SELECT COUNT(*) n FROM cars').first();
-  if (c.n) return;
   await db.batch([
-    ...CARS.map((x) => db.prepare('INSERT INTO cars (id,make,model,year_from,year_to,fuel,engine,specs,systems,note) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(x.id, x.make, x.model, x.year_from, x.year_to, x.fuel, x.engine, JSON.stringify(x.specs), JSON.stringify(x.systems), x.note)),
-    ...DTC_DEFS.map((d) => db.prepare('INSERT INTO dtc_defs (code,ar,en,system) VALUES (?,?,?,?)').bind(...d)),
-    ...Object.entries(CAR_DTC).flatMap(([id, codes]) => codes.map((cd) => db.prepare('INSERT INTO car_dtcs (car_id,code) VALUES (?,?)').bind(+id, cd))),
+    ...CARS.map((x) => db.prepare('INSERT OR REPLACE INTO cars (id,make,model,year_from,year_to,fuel,engine,specs,systems,note) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(x.id, x.make, x.model, x.year_from, x.year_to, x.fuel, x.engine, JSON.stringify(x.specs), JSON.stringify(x.systems), x.note)),
+    ...DTC_DEFS.map((d) => db.prepare('INSERT OR REPLACE INTO dtc_defs (code,ar,en,system) VALUES (?,?,?,?)').bind(...d)),
+    ...Object.entries(CAR_DTC).flatMap(([id, codes]) => codes.map((cd) => db.prepare('INSERT OR IGNORE INTO car_dtcs (car_id,code) VALUES (?,?)').bind(+id, cd))),
   ]);
+  seeded = true;
 }
 
 const DEF = Object.fromEntries(DTC_DEFS.map((d) => [d[0], { code: d[0], ar: d[1], en: d[2], system: d[3] }]));
-const PID = Object.fromEntries(PIDS.map((p) => [p.id, p]));
+const fuelOf = (sc) => (CARS.find((c) => c.id === sc.car) || {}).fuel === 'diesel' ? 'diesel' : 'petrol';
+const setOf = (sc) => PIDSETS[fuelOf(sc)];
+const PIDX = (sc) => Object.fromEntries(setOf(sc).PIDS.map((p) => [p.id, p]));
+const PETROL_ONLY = ['intake_hose', 'coil_c2', 'coil_c3', 'plugs', 'injector_c2', 'maf', 'o2', 'thermostat', 'air_filter', 'fuel_pump'];
+const DIESEL_ONLY = ['fuel_filter', 'boost_hose', 'egr_valve', 'maf', 'air_filter', 'thermostat', 'fuel_pump', 'alternator', 'battery', 'can_harness'];
 const PART = Object.fromEntries(PARTS.map((p) => [p.id, p]));
 const SC = Object.fromEntries(SCENARIOS.map((s) => [s.id, s]));
-const INSPECT_LABEL = { air_filter: 'فلتر الهواء', intake_hose: 'خراطيم السحب (نظرة عامة)', intake_hose_flex: 'خرطوم السحب بين MAF والخانق (ثني باليد)', plug_c2: 'شمعة الأسطوانة 2', plug_all: 'الشمعات الأربع', coil_wiring: 'فيشة وأسلاك الكويلات', battery_terms: 'أقطاب البطارية', oil_level: 'مستوى الزيت', coolant_level: 'مستوى سائل التبريد', belt: 'سير الدينامو' };
-const TEST_LABEL_ORDER = ['coil_res', 'swap_coil', 'compression', 'fuel_press', 'inj_bal', 'smoke', 'charging', 'batt_static', 'batt_load', 'maf_test'];
+const INSPECT_LABEL = { fuel_filter: 'فلتر الديزل (فحص خارجي)', intercooler: 'خراطيم وكلبسات الإنتركولر', harness_sill: 'ضفيرة الباب الأمامي عند عمود الباب', air_filter: 'فلتر الهواء', intake_hose: 'خراطيم السحب (نظرة عامة)', intake_hose_flex: 'خرطوم السحب بين MAF والخانق (ثني باليد)', plug_c2: 'شمعة الأسطوانة 2', plug_all: 'الشمعات الأربع', coil_wiring: 'فيشة وأسلاك الكويلات', battery_terms: 'أقطاب البطارية', oil_level: 'مستوى الزيت', coolant_level: 'مستوى سائل التبريد', belt: 'سير الدينامو' };
+const TEST_LABEL_ORDER = ['fuel_restr', 'return_flow', 'boost_leak', 'can_res', 'can_volt', 'fuse', 'battery', 'coil_res', 'swap_coil', 'compression', 'fuel_press', 'inj_bal', 'smoke', 'charging', 'batt_static', 'batt_load', 'maf_test'];
 const SAFETY = { handbrake: 'شد فرامل اليد ووضع الغيار في وضع الأمان', chocks: 'تثبيت العجلات بالمصدات', keyoff: 'إطفاء المحرك ونزع المفتاح قبل الفك', battery: 'فصل القطب السالب للبطارية قبل فك/تركيب أي قطعة كهربائية', ppe: 'ارتداء نظارة وقفازات الورشة' };
 const PASS = 70;
 
@@ -32,17 +37,19 @@ const PASS = 70;
 function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); }
 const round = (v, d) => { const k = 10 ** d; return Math.round(v * k) / k; };
 
+const DEC1 = ['adv', 'stft', 'ltft', 'rail', 'railt', 'maf'];
 function livePids(sc, cond, repaired, seed, training) {
   const r = rng(seed);
-  const base = { ...BASE[cond] };
+  const PS = setOf(sc);
+  const base = { ...PS.BASE[cond] };
   const fixed = repaired.some((p) => sc.fixes.includes(p));
   const ov = fixed ? {} : (sc.pid[cond] || {});
   const out = [];
-  for (const p of PIDS) {
+  for (const p of PS.PIDS) {
     let v = base[p.id]; const o = ov[p.id];
     if (Array.isArray(o)) v = o[0] + (r() - 0.5) * 2 * o[1]; else if (o !== undefined) v = o;
-    const dec = ['rpm', 'ect', 'iat', 'map', 'tps', 'load', 'speed', 'mis1', 'mis2', 'mis3', 'mis4'].includes(p.id) ? 0 : p.id === 'adv' || p.id === 'stft' || p.id === 'ltft' ? 1 : 2;
-    if (!Array.isArray(o) && !p.id.startsWith('mis') && p.id !== 'speed') v += (r() - 0.5) * (dec === 0 ? 4 : dec === 1 ? 0.6 : 0.06);
+    const dec = ['rpm', 'ect', 'iat', 'map', 'tps', 'load', 'speed', 'boost', 'egr', 'mis1', 'mis2', 'mis3', 'mis4'].includes(p.id) ? 0 : DEC1.includes(p.id) ? 1 : 2;
+    if (!Array.isArray(o) && !p.id.startsWith('mis') && p.id !== 'speed') v += (r() - 0.5) * (dec === 0 ? 4 : dec === 1 ? (['rail', 'railt'].includes(p.id) ? 1.2 : 0.6) : 0.06);
     v = round(v, dec);
     const rng2 = (p.cond && p.cond[cond]) || p.ok;
     const row = { id: p.id, ar: p.ar, unit: p.unit, value: v };
@@ -212,12 +219,18 @@ export async function handleWorkshop({ env, user, path, method, body }) {
     const seed = (o.id * 7919 + log.length * 104729) >>> 0;
     const pids = livePids(sc, cond, repaired, seed, training);
     rec('live', 'البيانات الحية: ' + COND_AR[cond], pids.map((p) => `${p.ar}: ${p.value} ${p.unit}`).join(' | '), { cond }); result = { cond, condAr: COND_AR[cond], pids };
+  } else if (type === 'ecu' || type === 'can_scan') {
+    const E = ECU[sc.car]; const off = fixedNow ? [] : (sc.canOffline || []);
+    const mods = E.modules.map(([id, ar]) => ({ id, ar, online: !off.includes(id) }));
+    const nDtc = fixedNow && st.cleared ? 0 : sc.dtcs.length;
+    const txt = (type === 'ecu' ? `${E.name} · البروتوكول: ${E.proto} · أكواد مخزّنة: ${nDtc} · حالة التشغيل: ${st.engineOn ? 'المحرك يعمل' : 'المفتاح على وضع التشغيل'}. ` : '') + 'وحدات الشبكة: ' + mods.map((x) => `${x.ar}: ${x.online ? 'متصلة' : 'لا تستجيب'}`).join(' | ');
+    rec(type, type === 'ecu' ? 'معلومات ECU' : 'فحص شبكة CAN', txt); result = { modules: mods, proto: E.proto, name: E.name, dtcCount: nDtc };
   } else if (type === 'actuator') {
     if ((err = needEngine())) return E(err);
     if (arg.startsWith('cut')) {
       const n = +arg.replace('cut', ''); if (![1, 2, 3, 4].includes(n)) return E('أسطوانة غير صحيحة');
-      const d = fixedNow ? -105 : sc.cyl_cut[n];
-      const base = fixedNow ? 720 : (sc.pid.idle.rpm ? sc.pid.idle.rpm[0] : 720);
+      const d = fixedNow ? (fuelOf(sc) === 'diesel' ? -80 : -105) : sc.cyl_cut[n];
+      const idleRpm = setOf(sc).BASE.idle.rpm; const base = fixedNow ? idleRpm : (sc.pid.idle.rpm ? sc.pid.idle.rpm[0] : idleRpm);
       const txt = `فصل حقن/إشعال الأسطوانة ${n} على الدوران الخالي: السرعة من ${Math.round(base)} إلى ${Math.round(base + d)} د/د (تغيّر ${d} د/د).`;
       rec('actuator', 'اختبار فصل الأسطوانة ' + n, txt); result = { text: txt, delta: d };
     } else if (arg === 'fan') { const t = 'مروحة التبريد: عملت عند الأمر وبصوت طبيعي.'; rec('actuator', 'اختبار مروحة التبريد', t); result = { text: t }; }
@@ -249,7 +262,7 @@ export async function handleWorkshop({ env, user, path, method, body }) {
     const fixedAll = st.replaced.some((p) => sc.fixes.includes(p));
     const dtcsNow = fixedAll ? [] : (st.cleared ? sc.dtcs.map((d) => d.code) : sc.dtcs.map((d) => d.code));
     const pids = livePids(sc, 'idle', st.replaced, o.id * 31 + log.length, training);
-    const bad = pids.filter((p) => { const rg = (PID[p.id].cond && PID[p.id].cond.idle) || PID[p.id].ok; return p.value < rg[0] || p.value > rg[1]; });
+    const PX = PIDX(sc); const bad = pids.filter((p) => { const rg = (PX[p.id].cond && PX[p.id].cond.idle) || PX[p.id].ok; return p.value < rg[0] || p.value > rg[1]; });
     const ok = !!(fixedAll && st.cleared && bad.length === 0);
     const res = ok ? 'نجح الاختبار النهائي: لا أكواد، كل القراءات الحية ضمن النطاق، المحرك يدور بانتظام، لا اهتزاز ولا فقد قدرة.'
       : !fixedAll ? 'فشل الاختبار النهائي: العطل ما زال موجودًا' + (dtcsNow.length ? ' والكود عاد (' + dtcsNow.join(', ') + ').' : ' والأعراض مستمرة.')
@@ -291,7 +304,7 @@ function catalog(o, sc) {
   return {
     inspect: Object.keys(sc.inspect).map((k) => ({ id: k, ar: INSPECT_LABEL[k] || k })),
     tests: Object.keys(sc.tests).sort((a, b) => TEST_LABEL_ORDER.indexOf(a) - TEST_LABEL_ORDER.indexOf(b)).map((k) => ({ id: k, ar: sc.tests[k].ar })),
-    parts: PARTS.map((p) => ({ id: p.id, ar: p.ar })),
+    parts: PARTS.filter((p) => (fuelOf(sc) === 'diesel' ? DIESEL_ONLY : [...PETROL_ONLY, 'alternator', 'battery', 'can_harness', 'air_filter']).includes(p.id)).map((p) => ({ id: p.id, ar: p.ar })),
     safety: Object.entries(SAFETY).map(([id, ar]) => ({ id, ar })),
     conds: Object.entries(COND_AR).map(([id, ar]) => ({ id, ar })),
     passMark: PASS, parMin: sc.parMin,

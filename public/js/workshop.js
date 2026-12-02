@@ -13,7 +13,7 @@ export async function pageWorkshop(c, h) {
 async function pageHub(c) {
   const { api, shell, esc, toast, go, me } = c;
   const [{ cars }, sc, ords] = await Promise.all([api('/workshop/cars'), me ? api('/workshop/scenarios') : { scenarios: [] }, me ? api('/workshop/orders') : { orders: [] }]);
-  const carCards = cars.map((car) => `<div class="card ws-car"><h3>${esc(car.make)} ${esc(car.model)}</h3><p class="muted">${car.year_from}–${car.year_to} · ${car.fuel === 'petrol' ? 'بنزين' : esc(car.fuel)} · ${esc(car.engine)}</p>
+  const carCards = cars.map((car) => `<div class="card ws-car"><h3>${esc(car.make)} ${esc(car.model)}</h3><p class="muted">${car.year_from}–${car.year_to} · ${car.fuel === 'petrol' ? 'بنزين' : car.fuel === 'diesel' ? 'ديزل' : esc(car.fuel)} · ${esc(car.engine)}</p>
     <details><summary>المواصفات والأنظمة وأكواد الأعطال (${car.dtcs.length})</summary>
     <div class="terms">${Object.entries(car.specs).map(([k, v]) => `<div><b>${esc(k)}</b><span>${esc(v)}</span></div>`).join('')}</div>
     <p><b>أنظمة التحكم:</b> ${car.systems.map(esc).join(' · ')}</p>
@@ -26,7 +26,7 @@ async function pageHub(c) {
   const rows = ords.orders.map((o) => `<tr><td>#${o.id}</td><td>${o.mode === 'exam' ? 'امتحان' : 'تدريب'}</td><td>${esc(o.title || '')}</td><td>${o.stage === 'delivered' ? 'سُلّمت · ' + o.score + '/100' : 'مفتوح'}</td><td><a href="#/workshop/order/${o.id}">${o.stage === 'delivered' ? 'التقرير' : 'متابعة'}</a></td></tr>`).join('');
   shell(`<section class="page"><h1>🛠️ الورشة الافتراضية</h1>
     <p>استلم السيارة، اسمع شكوى العميل، افحصها، استخدم جهاز الفحص، شخّص السبب الحقيقي، نفّذ الإصلاح، اختبر وسلّم. كل خطوة تُسجَّل وتُقيَّم. السيناريوهات والقراءات تُحسب على الخادم ولا تُرسل إجابتها للمتصفح.</p>
-    <div class="callout note"><b>حالة المرحلة 1</b>سيارة واحدة مكتملة من البداية للنهاية (تويوتا كورولا)، بثلاثة أعطال مختلفة: عطل كود واضح، عطل خفي بتسريب هواء، وعطل بدون أي كود. بقية الشركات والأنظمة تُضاف في المراحل التالية.</div>
+    <div class="callout note"><b>حالة التطوير (المرحلة 2)</b>${cars.length} سيارتان مبنيتان بالكامل (بنزين وديزل) و${cars.reduce((a, x) => a + x.scenarios, 0)} سيناريوهات أعطال، منها عطل بدون كود، وعطل خفي، وعطل في شبكة CAN. باقي الشركات والموديلات ومحركات الهجين والكهرباء وبقية السيناريوهات تُضاف في المراحل التالية، ولم تُبنَ بعد.</div>
     <h2>قاعدة بيانات السيارات</h2><div class="ws-cars">${carCards}</div>
     ${me ? `<h2>أوامر الشغل الخاصة بي</h2>${rows ? `<table class="tbl"><tr><th>#</th><th>النوع</th><th>الحالة</th><th>النتيجة</th><th></th></tr>${rows}</table>` : '<p class="muted">لا توجد أوامر شغل بعد.</p>'}` : ''}</section>`);
   c.app.querySelectorAll('[data-train],[data-exam]').forEach((b) => b.addEventListener('click', async () => {
@@ -77,7 +77,7 @@ async function pageOrder(c, id) {
       <p class="muted">فصل البطارية مطلوب قبل تغيير أي قطعة كهربائية. لا يعمل المحرك والبطارية مفصولة.</p></div>`;
     if (tab === 'inspect') return `<div class="card"><h3>الفحص البصري</h3><div class="ws-grid">${cat.inspect.map((i) => `<button class="btn" data-insp="${i.id}">${esc(i.ar)}</button>`).join('')}</div><p class="muted">النتيجة تظهر في سجل أمر الشغل.</p></div>`;
     if (tab === 'scan') return `<div class="card ws-scanner"><div class="ws-scr"><div class="ws-scr-h">SCANNER · OBD-II · ${esc(o.car)}</div>
-      <div class="ws-grid"><button class="btn sm" id="sc-dtc">قراءة الأكواد DTC</button><button class="btn sm" id="sc-ff">Freeze Frame</button><button class="btn sm" id="sc-clr">مسح الأكواد</button></div>
+      <div class="ws-grid"><button class="btn sm" id="sc-dtc">قراءة الأكواد DTC</button><button class="btn sm" id="sc-ff">Freeze Frame</button><button class="btn sm" id="sc-clr">مسح الأكواد</button><button class="btn sm" id="sc-ecu">معلومات ECU</button><button class="btn sm" id="sc-can">فحص شبكة CAN</button></div>
       <h4>البيانات الحية (Live Data)</h4>
       <div class="ws-grid">${cat.conds.map((cd) => `<button class="btn sm ${liveCond === cd.id ? 'primary' : ''}" data-cond="${cd.id}">${esc(cd.ar)}</button>`).join('')}<button class="btn sm primary" id="sc-live" ${o.engineOn ? '' : 'disabled title="شغّل المحرك أولًا"'}>قراءة الآن</button></div>
       ${!o.engineOn ? '<p class="muted">شغّل المحرك من تبويب السلامة والتشغيل لقراءة البيانات الحية.</p>' : ''}
@@ -101,7 +101,7 @@ async function pageOrder(c, id) {
   function report() {
     const r = o.report;
     return `<section class="page"><h1>تقرير أمر الشغل #${o.id}</h1>
-      <div class="callout ${r.passed ? 'note' : 'warn'}"><b>${r.passed ? '✅ اجتزت' : '❌ لم تجتز'}</b>الدرجة ${r.score}/100 (حد النجاح ${r.passMark}) · الوقت ${r.minutes} د${r.cert ? ` · <a href="#/cert/${r.cert}">عرض الشهادة ${r.cert}</a>` : o.mode !== 'exam' ? ' · الشهادة تُصدر في وضع الامتحان فقط' : ''}</div>
+      <div class="callout ${r.passed ? 'note' : 'warn'}"><b>${r.passed ? '✅ اجتزت' : '❌ لم تجتز'}</b>الدرجة ${r.score}/100 (حد النجاح ${r.passMark}) · الوقت ${r.minutes} د${r.cert ? ` · <a href="#/cert/${r.cert}">عرض شهادة الإنجاز التدريبي ${r.cert}</a>` : o.mode !== 'exam' ? ' · شهادة الإنجاز التدريبي تُصدر في وضع الامتحان فقط' : ''}</div>
       <h3>السبب الحقيقي</h3><p><b>${esc(r.cause.ar)}</b></p><p>${esc(r.cause.why)}</p><p>تشخيصك: <b>${esc(r.yourDiagnosis || 'لم تسجل تشخيصًا')}</b> · القطعة الصحيحة: <b>${esc(r.cause.correctPart)}</b></p>
       <h3>تقييم كل خطوة</h3><table class="tbl"><tr><th>البند</th><th>الدرجة</th><th>ملاحظة</th></tr>${r.rows.map((x) => `<tr><td>${esc(x.label)}</td><td>${x.got}/${x.max}</td><td>${esc(x.note || '')}</td></tr>`).join('')}${r.penalties.map((x) => `<tr class="high"><td>${esc(x.label)}</td><td>${x.pts}</td><td></td></tr>`).join('')}</table>
       <h3>سجل ما نفّذته</h3>${o.findings.map((x) => `<div class="ws-log"><b>${esc(x.title)}</b><div>${esc(x.res)}</div></div>`).join('')}
@@ -125,6 +125,8 @@ async function pageOrder(c, id) {
     q('#sc-dtc')?.addEventListener('click', () => act('scan_dtc'));
     q('#sc-ff')?.addEventListener('click', () => act('freeze'));
     q('#sc-clr')?.addEventListener('click', () => { if (confirm('مسح الأكواد يمسح أيضًا بيانات Freeze Frame. متأكد؟')) act('clear_dtc'); });
+    q('#sc-ecu')?.addEventListener('click', () => act('ecu'));
+    q('#sc-can')?.addEventListener('click', () => act('can_scan'));
     q('#sc-live')?.addEventListener('click', () => act('live', liveCond));
     q('#do-dg')?.addEventListener('click', () => act('diagnose', '', { cause: q('#dg').value }));
     q('#do-rp')?.addEventListener('click', () => { const sel = q('#rp'); if (confirm('استبدال: ' + sel.options[sel.selectedIndex].text + ' ؟')) act('replace', '', { part: sel.value }); });
@@ -142,5 +144,5 @@ async function pageOrder(c, id) {
 async function pageCert(c, code) {
   const { api, shell, esc } = c;
   let cert; try { cert = (await api('/workshop/certs/' + code)).cert; } catch { shell('<div class="auth-card"><h2>الشهادة غير موجودة</h2><p>تحقق من الرمز.</p></div>'); return; }
-  shell(`<section class="page"><div class="cert"><div class="cert-in"><small>ADEL AUTO ACADEMY</small><h1>شهادة اجتياز الامتحان الفني</h1><p>تشهد الأكاديمية بأن</p><h2>${esc(cert.name)}</h2><p>اجتاز/ت امتحان التشخيص والإصلاح على سيارة <b>${esc(cert.car)}</b> بدرجة <b>${cert.score}/100</b></p><p class="muted">رمز التحقق: ${esc(cert.code)} · ${esc(cert.issued_at)} UTC</p></div></div></section>`);
+  shell(`<section class="page"><div class="cert"><div class="cert-in"><small>ADEL AUTO ACADEMY · محاكي تدريب</small><h1>شهادة إنجاز تدريبي</h1><p>اجتاز/ت</p><h2>${esc(cert.name)}</h2><p>امتحان التشخيص والإصلاح التدريبي في المحاكي على سيارة <b>${esc(cert.car)}</b> بدرجة <b>${cert.score}/100</b></p><p class="muted">رمز التحقق: ${esc(cert.code)} · ${esc(cert.issued_at)} UTC</p><p class="muted" style="border-top:1px solid #d9c9a5;padding-top:10px"><b>تنبيه:</b> هذه شهادة إنجاز داخل محاكي تعليمي افتراضي. ليست مؤهلًا مهنيًا معتمدًا لميكانيكي أو ورشة، ولا تصدر عن جهة اعتماد رسمية.</p></div></div></section>`);
 }
