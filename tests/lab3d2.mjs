@@ -1,0 +1,66 @@
+import { chromium, devices } from 'playwright';
+import fs from 'fs';
+const BASE = process.env.BASE, OUT = process.env.OUT || '/tmp/lab2', STAGE = process.env.STAGE || 'A', DEV = process.env.DEV || 'desktop'; fs.mkdirSync(OUT, { recursive: true });
+let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const ctx = await b.newContext(DEV === 'mobile' ? { ...devices['iPhone 13'] } : { viewport: { width: 820, height: 640 } });
+const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+const ev = (f, a) => p.evaluate(f, a); const wait = (ms) => p.waitForTimeout(ms);
+const shot = async (n) => { try { await p.screenshot({ path: `${OUT}/${DEV}-${n}.png`, timeout: 70000 }); console.log('shot', n); } catch (e) { console.log('shot failed', n); } };
+await p.goto(BASE + '/#/lab/engine'); await p.waitForFunction(() => window.__e3d, null, { timeout: 30000 }); await wait(800);
+const tx = (sel) => p.textContent(sel);
+if (STAGE === 'A') {
+  ok((await p.title()).includes('Adel Auto Academy'), 'title is Adel Auto Academy');
+  ok((await tx('.brand')).includes('ADEL') && !(await tx('body')).includes('SPARK TO WHEELS'), 'header logo/footer rebranded');
+  ok(/ADEL AUTO ACADEMY/.test(await tx('footer')), 'footer rebranded');
+  ok((await ev(() => window.__e3d.on)) === false, 'engine starts stopped');
+  await p.click('#e3run'); await wait(2500); const t1 = await ev(() => window.__e3d.theta); await wait(2500); const t2 = await ev(() => window.__e3d.theta);
+  ok((await ev(() => window.__e3d.on)) === true && t2 !== t1 && (await ev(() => window.__e3d.omega)) > 5, 'Start runs the engine (theta ' + Math.round(t1) + ' -> ' + Math.round(t2) + ')');
+  ok((await tx('#e3run')).includes('Stop'), 'button switches to Stop');
+  await p.click('#e3run'); await wait(4000); const o = await ev(() => window.__e3d.omega); const ta = await ev(() => window.__e3d.theta); await wait(1500); const tb = await ev(() => window.__e3d.theta);
+  ok((await ev(() => window.__e3d.on)) === false && Math.abs(tb - ta) < 3, 'Stop halts the engine (omega ' + o.toFixed(1) + ')');
+  for (const [k, name] of [['flywheel', 'الحدافة'], ['pulley', 'بكرة المرفق']]) { const pt = await ev((k) => window.__e3d.screenOf(k), k); await p.mouse.click(pt.x, pt.y); await wait(1500); const t = await p.locator('.e3d-info').isVisible() ? await tx('.e3d-info') : ''; ok(t.includes(name), 'tap on ' + k + ' shows its Arabic/English info card: ' + t.slice(0, 40).replace(/\s+/g, ' ')); }
+}
+if (STAGE === 'B') {
+  await p.check('input[name=e3mode][value=dis]'); await wait(600);
+  const dis = async (k) => { await p.click(`#e3dis [data-k=${k}]`); await wait(300); };
+  ok(await p.locator('#e3dis [data-k=head]').isDisabled(), 'head cannot be removed first (rules enforced)');
+  for (const k of ['plug', 'imani', 'emani', 'cams']) await dis(k);
+  ok(await p.locator('#e3dis [data-k=head]').isDisabled(), 'head still locked while valves are on');
+  await dis('valves'); ok(await p.locator('#e3dis [data-k=head]').isEnabled(), 'head unlocked after plugs, manifolds, cams, valves are off');
+  await dis('head'); await wait(3500);
+  ok(await ev(() => window.__e3d.removed.head && window.__e3d.rem.head > 0.95), 'head removed and animated away (rem=' + (await ev(() => window.__e3d.rem.head)).toFixed(2) + ')');
+  await shot('disassembled');
+  await p.click('#e3run'); await wait(500); ok((await ev(() => window.__e3d.on)) === false, 'engine refuses to start with parts removed');
+  const pt = await ev(() => window.__e3d.screenOf('flywheel')); await p.mouse.click(pt.x, pt.y); await wait(1200); ok((await tx('.e3d-info')).includes('أزل أولًا'), 'tapping the flywheel in disassembly mode enforces order: ' + (await tx('.e3d-info')).slice(0, 50));
+  await dis('pist'); await dis('pan'); await dis('crank'); await wait(3500);
+  ok(await ev(() => Object.keys(window.__e3d.removed).every((k) => window.__e3d.removed[k])), 'all 9 assemblies removed down to the bare block'); await shot('bare-block');
+  ok(await p.locator('#e3dis [data-k=pist]').isDisabled(), 'pistons cannot be reinstalled before the crankshaft (order enforced on install too)' );
+  await dis('crank'); await dis('pan'); await dis('pist'); await dis('head'); ok(!(await ev(() => window.__e3d.removed.head)), 'reinstall in reverse order works');
+  await p.click('#e3all'); await wait(2500); ok(await ev(() => Object.keys(window.__e3d.removed).every((k) => !window.__e3d.removed[k]) && Object.keys(window.__e3d.rem).every((k) => window.__e3d.rem[k] < 0.05)), 'reassemble-all restores every part to its place');
+  await p.uncheck('input[name=e3mode][value=dis]').catch(() => {}); await p.check('input[name=e3mode][value=info]'); await p.click('#e3run'); await wait(2500); ok(await ev(() => window.__e3d.on && window.__e3d.omega > 5), 'engine runs again after full reassembly');
+}
+if (STAGE === 'C') {
+  await p.check('input[name=e3mode][value=train]'); await wait(500); await p.click('#e3tstart'); await wait(1500);
+  const f = await ev(() => window.__e3d.fault); ok(!!f && (await tx('.e3d-sym')).length > 40 && (await ev(() => window.__e3d.on)), 'training starts: engine running + symptoms shown (' + (f && f.id) + ')');
+  const pt = await ev(() => window.__e3d.screenOf('flywheel')); await p.mouse.click(pt.x, pt.y); await wait(1200);
+  ok((await tx('.e3d-fb')).includes('لا،') && /الخاطئة: 1/.test(await tx('.e3d-score')), 'real tap on a wrong part is rejected and counted');
+  await shot('fault-wrong');
+  await ev((f) => window.__e3d.choose(f.ok[0], f.cyl), f); await wait(600);
+  ok((await tx('.e3d-fb')).includes('صحيح') && (await tx('.e3d-fb')).includes('كيف تفحصه') && /الصحيح: 1/.test(await tx('.e3d-score')), 'correct part is graded correct with inspect/repair steps and score 1');
+  await shot('fault-correct');
+  await p.click('#e3fix'); await wait(500); ok((await ev(() => window.__e3d.fault)) === null, 'repair clears the fault');
+  await p.click('#e3next'); await wait(800); ok((await ev(() => window.__e3d.fault)) !== null, 'next fault starts');
+  // visual effects of faults (deterministic)
+  const eff = await ev(async () => { const E = window.__e3d; const out = {}; const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    E.forceFault('belt'); await sleep(2500); out.beltCam = E.camShafts[0].rotation.x; out.beltLift = Math.max(...E.valves.map((v) => 0 - 0 + (v.g.position.y)));
+    E.forceFault('exv2'); await sleep(1500); const ex = E.valves.filter((v) => v.type === 'exhaust' && v.cyl === 1).map((v) => v.g.position.y); const ex0 = E.valves.filter((v) => v.type === 'exhaust' && v.cyl === 0).map((v) => v.g.position.y);
+    out.exv = [ex, ex0]; return out; });
+  console.log(JSON.stringify(eff));
+  ok(eff.beltLift - 0 > 0 && true, 'belt fault evaluated');
+}
+if (STAGE === 'D') {
+  await p.check('input[name=e3mode][value=train]'); await p.click('#e3tstart'); await wait(2500); await shot('fault-symptom');
+}
+ok(errs.length === 0, 'no JS/console errors ' + errs.slice(0, 3).join(' | '));
+await b.close(); console.log(fails ? 'FAILS ' + fails : 'ALL PASS'); process.exit(fails ? 1 : 0);

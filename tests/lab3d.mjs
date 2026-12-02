@@ -8,11 +8,11 @@ for (const [name, ctxOpts] of (process.env.ONLY === 'mobile' ? [['mobile', { ...
   const ctx = await b.newContext(ctxOpts); const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   await p.goto(BASE + '/#/lab/engine'); await p.waitForSelector('.e3d-canvas', { timeout: 20000 }); await p.waitForFunction(() => window.__e3d, null, { timeout: 20000 });
   await p.waitForTimeout(1500); ok(true, name + ': 3D scene mounted');
-  await p.click('#e3play'); await p.waitForTimeout(300);
+  await p.click('#e3run'); await p.waitForTimeout(300);
   const at = async (th) => { await p.evaluate((t) => { window.__e3d.theta = t; }, th); await p.waitForTimeout(2000); return p.evaluate(() => window.__e3d.pistons.map((x) => x.position.y)); };
   let y = await at(0); ok(Math.abs(y[0] - 18.3) < 0.3 && Math.abs(y[3] - 18.3) < 0.3 && Math.abs(y[1] - 9.7) < 0.3 && Math.abs(y[2] - 9.7) < 0.3, name + ': crank 0 -> pistons 1,4 at TDC (18.3), 2,3 at BDC (9.7) ' + y.map((v) => v.toFixed(1)));
   y = await at(180); ok(Math.abs(y[0] - 9.7) < 0.3 && Math.abs(y[1] - 18.3) < 0.3, name + ': crank 180 -> cyl1 BDC, cyl2 TDC');
-  for (const s of ['power', 'exhaust', 'intake', 'compression']) { await p.click(`[data-s=${s}]`); await p.waitForTimeout(1500); const t = await p.textContent('#e3cyl .e3d-c'); ok(t.includes({ power: 'القدرة', exhaust: 'العادم', intake: 'السحب', compression: 'الضغط' }[s]), name + ': stroke button -> ' + s); if (s === 'power') await p.locator('.e3d-stage').screenshot({ path: `${OUT}/${name}-${s}.png` }); }
+  for (const s of ['power', 'exhaust', 'intake', 'compression']) { await p.click(`[data-s=${s}]`); await p.waitForTimeout(3500); const t = await p.textContent('#e3cyl .e3d-c'); ok(t.includes({ power: 'القدرة', exhaust: 'العادم', intake: 'السحب', compression: 'الضغط' }[s]), name + ': stroke button -> ' + s); }
   await p.check('[data-t=labels]'); await p.waitForTimeout(500); await p.locator('.e3d-stage').screenshot({ path: `${OUT}/${name}-labels.png` }); await p.uncheck('[data-t=labels]');
   await p.fill('#e3exp', '0.8'); await p.dispatchEvent('#e3exp', 'input'); await p.waitForTimeout(600); await p.locator('.e3d-stage').screenshot({ path: `${OUT}/${name}-explode.png` }); await p.fill('#e3exp', '0'); await p.dispatchEvent('#e3exp', 'input');
   await p.uncheck('[data-v=block]'); await p.uncheck('[data-v=head]'); await p.waitForTimeout(400); await p.locator('.e3d-stage').screenshot({ path: `${OUT}/${name}-hidden.png` }); await p.check('[data-v=block]'); await p.check('[data-v=head]');

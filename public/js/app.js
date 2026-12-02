@@ -21,7 +21,7 @@ function shell(inner) {
   if (curHash !== null && location.hash !== curHash) throw new Error("stale-route");
   const nav = `<nav><a class="navbtn" href="#/">الرئيسية</a><a class="navbtn" href="#/lessons">الدروس</a><a class="navbtn" href="#/lab/engine">المعمل 3D</a>${me ? '<a class="navbtn" href="#/me">تقدمي</a>' : ''}${me && me.role === 'admin' ? '<a class="navbtn" href="#/admin">لوحة الإدارة</a>' : ''}</nav>`;
   const user = me ? `<div class="userbox"><span>${esc(me.name)}</span><button class="btn sm" id="logout">خروج</button></div>` : `<div class="userbox"><a class="btn sm" href="#/login">دخول</a><a class="btn sm primary" href="#/register" style="box-shadow:none">حساب جديد</a></div>`;
-  app.innerHTML = `<header class="top"><a class="brand" href="#/"><span class="brand-mark">ϟ</span><span>SPARK <i>TO</i> WHEELS</span></a>${nav}${user}</header><main>${inner}</main><footer><b>SPARK TO WHEELS</b><span>تعلّم · افهم · طبّق</span><small>منصة تعليم ميكانيكا السيارات بالعربية</small></footer>`;
+  app.innerHTML = `<header class="top"><a class="brand" href="#/"><span class="brand-mark">ϟ</span><span>ADEL <i>AUTO</i> ACADEMY</span></a>${nav}${user}</header><main>${inner}</main><footer><b>ADEL AUTO ACADEMY</b><span>تعلّم · افهم · طبّق</span><small>منصة تعليم ميكانيكا السيارات بالعربية</small></footer>`;
   $('#logout')?.addEventListener('click', async () => { await api('/auth/logout', { method: 'POST', body: {} }); me = null; toast('تم تسجيل الخروج'); go('#/'); route(); });
 }
 const style = document.createElement('style');
