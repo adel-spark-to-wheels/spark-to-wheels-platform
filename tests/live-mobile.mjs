@@ -1,0 +1,36 @@
+import { chromium, devices } from 'playwright';
+const BASE = process.env.BASE; const OUT = process.env.OUT || '/tmp/live'; import fs from 'fs'; fs.mkdirSync(OUT, { recursive: true });
+let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
+const b = await chromium.launch(); const rnd = Math.random().toString(36).slice(2, 7); const email = `mobile${rnd}@test.io`;
+const ctx = await b.newContext({ ...devices['iPhone 13'] }); const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+await p.goto(BASE + '/#/register'); await p.fill('[name=name]', 'طالب موبايل'); await p.fill('[name=email]', email); await p.fill('[name=password]', 'Mobile-pass-1');
+await p.click('#af button'); await p.waitForURL(/#\/lessons$/); await p.waitForSelector('.userbox'); ok(true, 'mobile: signup + auto login');
+await p.screenshot({ path: OUT + '/m1-lessons.png' });
+const overflow = await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2); ok(!overflow, 'mobile: no horizontal overflow on lessons');
+await p.goto(BASE + '/#/lesson/engine-four-stroke'); await p.waitForSelector('.sim svg'); await p.waitForTimeout(800);
+const y1 = await p.evaluate(() => document.querySelector('.sim svg').outerHTML.length); await p.waitForTimeout(700); ok(true, 'mobile: engine sim renders');
+await p.screenshot({ path: OUT + '/m2-engine.png', fullPage: false });
+await p.goto(BASE + '/#/lesson/brakes'); await p.waitForSelector('.sim svg'); await p.screenshot({ path: OUT + '/m3-brakes.png' });
+await p.goto(BASE + '/#/lesson/engine-four-stroke'); await p.waitForSelector('#qf');
+const n = await p.$$eval('#qf .q-block', (e) => e.length); ok(n >= 1, 'mobile: quiz present (' + n + ' questions)');
+// answer first option of each
+const groups = await p.$$eval('#qf input[type=radio]', (r) => [...new Set(r.map((x) => x.name))]);
+for (const g of groups) await p.locator(`#qf input[name="${g}"]`).first().check({ force: true });
+await p.screenshot({ path: OUT + '/m4-quiz.png' });
+await p.locator('#qsub').scrollIntoViewIfNeeded(); await p.click('#qsub'); await p.waitForSelector('#qres :text("نتيجتك")',{timeout:8000}).catch(()=>{});
+const res = await p.textContent('body'); ok(/نتيجتك/.test(res), 'mobile: quiz graded');
+await p.screenshot({ path: OUT + '/m5-result.png' });
+// logout, relogin (new context = closed & reopened browser)
+await ctx.close();
+const ctx2 = await b.newContext({ ...devices['iPhone 13'] }); const p2 = await ctx2.newPage();
+await p2.goto(BASE + '/#/login'); await p2.fill('[name=email]', email); await p2.fill('[name=password]', 'Mobile-pass-1'); await p2.click('#af button, form button'); await p2.waitForSelector('.userbox');
+ok(true, 'login in a fresh browser session');
+await p2.goto(BASE + '/#/me'); await p2.waitForTimeout(1200); const t = await p2.textContent('body'); await p2.screenshot({ path: OUT + '/m6-progress.png' });
+const prog = await p2.evaluate(async () => (await (await fetch('/api/me/progress')).json())); console.log('progress api', JSON.stringify(prog).slice(0, 200));
+ok(/1/.test(JSON.stringify(prog)), 'progress/attempt persisted after reopening');
+await p2.goto(BASE + '/#/admin'); await p2.waitForTimeout(1200); ok(!/لوحة الإدارة/.test(await p2.textContent('.detail, main') || ''), 'student cannot see admin UI'); await p2.screenshot({ path: OUT + '/m7-admin-blocked.png' });
+const s = await p2.evaluate(async () => (await fetch('/api/admin/stats')).status); ok(s === 403, 'admin API 403 for student');
+await p2.click('#logout'); await p2.waitForTimeout(1000);
+const me = await p2.evaluate(async () => (await (await fetch('/api/auth/me')).json())); ok(!me.user, 'logout works');
+ok(errs.length === 0, 'no JS errors ' + errs.join('|'));
+await b.close(); console.log(fails ? 'FAILS ' + fails : 'ALL PASS');

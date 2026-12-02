@@ -1,0 +1,1 @@
+{"name":"spark-to-wheels-platform","private":true,"version":"2.0.0","scripts":{"dev":"wrangler pages dev public --d1=DB --port 8788","test":"node tests/e2e.mjs"},"devDependencies":{"wrangler":"^4"}}
